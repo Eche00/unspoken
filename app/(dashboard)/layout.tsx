@@ -6,6 +6,7 @@ import { auth } from "@/lib/firebase";
 import { useRouter } from "next/navigation";
 import Header from "./Header";
 import Navigation from "./Navigation";
+import Loader from "@/components/Loader";
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -17,18 +18,14 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       setUser(currentUser);
       setLoading(false);
 
-      if (!currentUser) router.replace("/login");
+      if (!currentUser) router.replace("/get-link");
     });
 
     return () => unsubscribe();
   }, [router]);
 
   if (loading || !user) {
-    return (
-      <div className="min-h-screen bg-[#130F25] flex items-center justify-center">
-        <div className="h-7 w-7 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-      </div>
-    );
+    return <Loader />;
   }
 
   return (

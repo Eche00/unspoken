@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { collection, doc, getDoc, addDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { sendMessege } from "@/utils/sendMessage";
+import Loader from "@/components/Loader";
 
 interface Profile {
   uid: string;
@@ -153,10 +154,7 @@ export default function ProfileClient() {
         <main className="my-6 flex flex-col gap-5">
           {/* loading state */}
           {loading ? (
-            <div className="flex flex-col items-center gap-3 rounded-2xl bg-white p-10 text-center text-[#211B35] shadow-2xl">
-              <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#E9DFFF] border-t-[#633DDE]" />
-              <p className="text-sm font-medium">Loading profile...</p>
-            </div>
+            <Loader />
           ) : !profile ? (
             /* profile not found */
             <div className="flex flex-col items-center gap-4 rounded-2xl bg-white p-8 text-center text-[#211B35] shadow-2xl">
