@@ -44,7 +44,7 @@ export async function getUser(): Promise<UnspknUser | null> {
       throw new Error("Your account does not have a username.");
     }
 
-    return { uid: firebaseUser.uid, username: userData.username, bio: userData.bio || "", photoURL: userData.photoURL || userData.avatarUrl || firebaseUser.photoURL || null };
+    return { uid: firebaseUser.uid, username: userData.username, bio: userData.bio || "", photoURL: userData.photo || userData.photoURL || userData.avatarUrl || userData.avatar || firebaseUser.photoURL || null };
   } catch (error) {
     console.error("Unable to retrieve user:", error);
     throw error;

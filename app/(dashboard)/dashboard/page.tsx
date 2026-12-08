@@ -95,7 +95,6 @@ function Page() {
             {/* profile picture and heading */}
             <div className="flex flex-col items-center gap-3 text-center">
               <img src={user?.photoURL || "/hero1.jpeg"} alt="Your profile picture" className="-mt-12 h-24 w-24 rounded-full border-4 border-white object-cover shadow-lg ring-4 ring-[#E9DFFF]" />
-
               <div>
                 <h1 className="text-balance text-2xl font-bold leading-[30px]">{loading ? "Getting your link..." : "Your link is ready!"}</h1>
 

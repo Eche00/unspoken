@@ -59,7 +59,7 @@ export default function ProfileClient() {
 
         if (!mounted) return;
 
-        setProfile({ uid, username: userData.username, bio: userData.bio || "", photoURL: userData.photoURL || userData.avatarUrl || null });
+        setProfile({ uid, username: userData.username, bio: userData.bio || "", photoURL: userData.photo || userData.photoURL || userData.avatarUrl || userData.avatar || null });
       } catch (err) {
         if (mounted) {
           setError(err instanceof Error ? err.message : "Unable to load this profile.");
@@ -173,8 +173,7 @@ export default function ProfileClient() {
             <div id="send-card" className="flex flex-col gap-5 rounded-2xl bg-white p-6 text-[#211B35] shadow-2xl">
               {/* profile picture and heading */}
               <div className="flex flex-col items-center gap-3 text-center">
-                <img src={profile.photoURL || "/hero1.jpeg"} alt={`${profile.username}'s profile picture`} className="-mt-12 h-20 w-20 rounded-full object-cover ring-4 ring-[#E9DFFF] shadow-md" />
-
+                <img src={profile.photoURL || "/hero1.jpeg"} alt={`${profile.username}'s profile picture`} className="h-full w-full object-cover" />
                 <div>
                   <h1 className="text-balance text-2xl font-bold leading-[30px]">Send an anonymous message to @{profile.username}</h1>
 
