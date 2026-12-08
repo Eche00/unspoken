@@ -4,7 +4,7 @@ import ProfileClient from "../ProfileClient";
 
 export default function Page() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div></div>}>
       <ProfileClient />
     </Suspense>
   );
