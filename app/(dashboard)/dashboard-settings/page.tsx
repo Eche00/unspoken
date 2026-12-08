@@ -1,21 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
-import { NotificationsNone, LockOutlined, ChevronRight, CameraAltOutlined, Person, LogoutOutlined } from "@mui/icons-material";
+import { NotificationsNone, ChevronRight, CameraAltOutlined, Person, LogoutOutlined } from "@mui/icons-material";
 import { auth, db } from "@/lib/firebase";
+import { uploadImage, validateImage } from "@/utils/uploadImage";
 
 type Settings = { newMessageAlerts: boolean; weeklySummary: boolean };
-type Profile = { uid: string; username: string; bio: string; phrase: string; photo: string };
+type Profile = { uid: string; username: string; bio: string; photo: string };
 
 const DEFAULT_SETTINGS: Settings = { newMessageAlerts: true, weeklySummary: false };
+const BIO_MAX = 160;
 
 const sections = [
   { id: "account", label: "Account", icon: Person },
   { id: "notifications", label: "Notifications", icon: NotificationsNone },
-  // { id: "privacy", label: "Privacy", icon: LockOutlined },
 ];
 
 // Defined outside the page component so they aren't recreated on every render
@@ -48,6 +49,9 @@ function Card({ children }: { children: React.ReactNode }) {
 
 export default function SettingsPage() {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const settingsRef = useRef<Settings>(DEFAULT_SETTINGS); // always holds the latest settings
+
   const [activeSection, setActiveSection] = useState("account");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -55,12 +59,24 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  // photo
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  // bio
+  const [editingBio, setEditingBio] = useState(false);
+  const [bioDraft, setBioDraft] = useState("");
+  const [savingBio, setSavingBio] = useState(false);
+  const [bioError, setBioError] = useState<string | null>(null);
+
+  // notifications
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
   useEffect(() => {
     let cancelled = false;
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
-        // not signed in: change this path to your login route
         router.replace("/get-link");
         return;
       }
@@ -76,8 +92,11 @@ export default function SettingsPage() {
         }
 
         const data = snap.data();
-        setProfile({ uid: user.uid, username: data.username ?? "", bio: data.bio ?? "", phrase: data.phrase ?? "", photo: data.photo ?? user.photoURL ?? "" });
-        setSettings({ ...DEFAULT_SETTINGS, ...(data.settings ?? {}) });
+        const loaded = { ...DEFAULT_SETTINGS, ...(data.settings ?? {}) };
+
+        setProfile({ uid: user.uid, username: data.username ?? "", bio: data.bio ?? "", photo: data.photo || data.avatar || user.photoURL || "" });
+        settingsRef.current = loaded;
+        setSettings(loaded);
         setLoading(false);
       } catch (err) {
         console.error("Failed to load profile:", err);
@@ -94,21 +113,99 @@ export default function SettingsPage() {
     };
   }, [router]);
 
+  // ---------- photo ----------
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // lets the user pick the same file again later
+    if (!file || !profile || uploading) return;
+
+    setPhotoError(null);
+
+    try {
+      validateImage(file);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : "Invalid image.");
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const url = await uploadImage(file);
+      await updateDoc(doc(db, "users", profile.uid), { photo: url });
+      setProfile((current) => (current ? { ...current, photo: url } : current));
+    } catch (err) {
+      console.error("Failed to update photo:", err);
+      setPhotoError(err instanceof Error ? err.message : "Unable to update your photo. Please try again.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // ---------- bio ----------
+  const startEditingBio = () => {
+    if (!profile) return;
+    setBioDraft(profile.bio);
+    setBioError(null);
+    setEditingBio(true);
+  };
+
+  const cancelEditingBio = () => {
+    setEditingBio(false);
+    setBioError(null);
+  };
+
+  const saveBio = async () => {
+    if (!profile || savingBio) return;
+
+    const trimmed = bioDraft.trim();
+    if (trimmed.length > BIO_MAX) {
+      setBioError(`Your bio cannot exceed ${BIO_MAX} characters.`);
+      return;
+    }
+
+    if (trimmed === profile.bio) {
+      setEditingBio(false);
+      return;
+    }
+
+    setSavingBio(true);
+    setBioError(null);
+    try {
+      await updateDoc(doc(db, "users", profile.uid), { bio: trimmed });
+      setProfile((current) => (current ? { ...current, bio: trimmed } : current));
+      setEditingBio(false);
+    } catch (err) {
+      console.error("Failed to save bio:", err);
+      setBioError("Unable to save your bio. Please try again.");
+    } finally {
+      setSavingBio(false);
+    }
+  };
+
+  // ---------- notifications ----------
   const toggle = async (key: keyof Settings) => {
     if (!profile) return;
 
-    const previous = settings;
-    const next = { ...settings, [key]: !settings[key] };
+    const previous = settingsRef.current;
+    const next = { ...previous, [key]: !previous[key] };
+
+    settingsRef.current = next;
     setSettings(next); // optimistic update
+    setSettingsError(null);
 
     try {
       await updateDoc(doc(db, "users", profile.uid), { settings: next });
     } catch (err) {
       console.error("Failed to save settings:", err);
-      setSettings(previous); // roll back if the save failed
+      // roll back only this key so a quick second toggle isn't overwritten
+      const rolledBack = { ...settingsRef.current, [key]: previous[key] };
+      settingsRef.current = rolledBack;
+      setSettings(rolledBack);
+      setSettingsError("Couldn't save that change. Please try again.");
     }
   };
 
+  // ---------- logout ----------
   const handleLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -134,7 +231,7 @@ export default function SettingsPage() {
             {sections.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
-                onClick={() => (id === "privacy" ? router.push("/privacy") : setActiveSection(id))}
+                onClick={() => setActiveSection(id)}
                 className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition ${activeSection === id ? "bg-[#7957F5]/15 text-[#C4B5FD]" : "text-[#A49BBE] hover:bg-white/[0.04] hover:text-white"}`}>
                 <Icon fontSize="small" />
                 {label}
@@ -164,8 +261,13 @@ export default function SettingsPage() {
 
                     <Card>
                       <div className="flex flex-wrap items-center gap-4 py-6">
-                        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-gradient-to-br from-[#7957F5] to-[#633DDE] text-2xl font-bold text-white">
+                        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-gradient-to-br from-[#7957F5] to-[#633DDE] text-2xl font-bold text-white">
                           {profile.photo ? <img src={profile.photo} alt="Profile" className="h-full w-full object-cover" /> : profile.username.charAt(0).toUpperCase()}
+                          {uploading && (
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/50">
+                              <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                            </span>
+                          )}
                         </div>
 
                         <div className="min-w-0 flex-1">
@@ -173,11 +275,21 @@ export default function SettingsPage() {
                           <p className="mt-1 text-xs text-[#A49BBE]">Update your profile photo.</p>
                         </div>
 
-                        {/* not wired yet: needs Firebase Storage for uploads */}
-                        <button type="button" disabled title="Coming soon" className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-white opacity-50">
+                        <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handlePhotoChange} />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploading}
+                          className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50">
                           <CameraAltOutlined fontSize="small" />
-                          Change photo
+                          {uploading ? "Uploading..." : "Change photo"}
                         </button>
+
+                        {photoError && (
+                          <p role="alert" className="w-full text-xs font-medium text-red-300">
+                            {photoError}
+                          </p>
+                        )}
                       </div>
 
                       <div className="border-t border-white/[0.07] py-5">
@@ -185,19 +297,55 @@ export default function SettingsPage() {
                         <p className="text-sm font-semibold text-white">@{profile.username}</p>
                       </div>
 
-                      {profile.bio && (
-                        <div className="border-t border-white/[0.07] py-5">
-                          <p className="mb-2 text-xs font-medium text-[#A49BBE]">Bio</p>
-                          <p className="text-sm leading-relaxed text-white">{profile.bio}</p>
+                      <div className="border-t border-white/[0.07] py-5">
+                        <div className="mb-2 flex items-center justify-between">
+                          <p className="text-xs font-medium text-[#A49BBE]">Bio</p>
+                          {!editingBio && (
+                            <button type="button" onClick={startEditingBio} className="text-xs font-semibold text-[#C4B5FD] transition hover:text-white">
+                              {profile.bio ? "Edit" : "Add bio"}
+                            </button>
+                          )}
                         </div>
-                      )}
 
-                      {profile.phrase && (
-                        <div className="border-t border-white/[0.07] py-5">
-                          <p className="mb-2 text-xs font-medium text-[#A49BBE]">Your phrase</p>
-                          <p className="text-sm leading-relaxed text-white">{profile.phrase}</p>
-                        </div>
-                      )}
+                        {editingBio ? (
+                          <div className="flex flex-col gap-3">
+                            <textarea
+                              value={bioDraft}
+                              onChange={(e) => {
+                                setBioDraft(e.target.value);
+                                setBioError(null);
+                              }}
+                              maxLength={BIO_MAX}
+                              rows={3}
+                              autoFocus
+                              placeholder="Ask me anything anonymously!"
+                              className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.05] p-3 text-sm leading-relaxed text-white placeholder:text-[#A49BBE] focus:border-[#7957F5] focus:outline-none focus:ring-2 focus:ring-[#7957F5]/30"
+                            />
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[11px] font-semibold text-[#A49BBE]">
+                                {bioDraft.length}/{BIO_MAX}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button type="button" onClick={cancelEditingBio} disabled={savingBio} className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/[0.06] disabled:opacity-50">
+                                  Cancel
+                                </button>
+                                <button type="button" onClick={saveBio} disabled={savingBio} className="rounded-lg bg-[#7957F5] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#6845E8] disabled:opacity-50">
+                                  {savingBio ? "Saving..." : "Save"}
+                                </button>
+                              </div>
+                            </div>
+                            {bioError && (
+                              <p role="alert" className="text-xs font-medium text-red-300">
+                                {bioError}
+                              </p>
+                            )}
+                          </div>
+                        ) : profile.bio ? (
+                          <p className="text-sm leading-relaxed text-white">{profile.bio}</p>
+                        ) : (
+                          <p className="text-sm text-[#A49BBE]">You haven&apos;t added a bio yet.</p>
+                        )}
+                      </div>
                     </Card>
                   </section>
                 )}
@@ -209,6 +357,11 @@ export default function SettingsPage() {
                       <Toggle label="New message alerts" description="Get notified when someone sends you a message." checked={settings.newMessageAlerts} onChange={() => toggle("newMessageAlerts")} />
                       <Toggle label="Weekly summary" description="Get a weekly overview of your messages and activity." checked={settings.weeklySummary} onChange={() => toggle("weeklySummary")} />
                     </Card>
+                    {settingsError && (
+                      <p role="alert" className="-mt-16 mb-20 text-xs font-medium text-red-300">
+                        {settingsError}
+                      </p>
+                    )}
                   </section>
                 )}
               </>

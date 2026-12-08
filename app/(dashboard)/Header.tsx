@@ -40,7 +40,7 @@ function Header() {
         {loading ? (
           <span className="relative block h-10 w-10 animate-pulse rounded-full border-2 border-white bg-[#E9DFFF]" />
         ) : user?.photoURL ? (
-          <img src={user.photoURL} alt={`@${user.username}`} className="relative h-10 w-10 rounded-full border-2 border-white object-cover" />
+          <img src={user.photoURL || "/profile.jpeg"} alt={`@${user.username}`} className="relative h-10 w-10 rounded-full border-2 border-white object-cover" />
         ) : (
           <span className="relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-[#7957F5] to-[#633DDE] text-sm font-bold text-white">{initial}</span>
         )}
