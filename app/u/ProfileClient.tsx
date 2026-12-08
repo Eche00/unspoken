@@ -173,7 +173,7 @@ export default function ProfileClient() {
             <div id="send-card" className="flex flex-col gap-5 rounded-2xl bg-white p-6 text-[#211B35] shadow-2xl">
               {/* profile picture and heading */}
               <div className="flex flex-col items-center gap-3 text-center">
-                <img src={profile.photoURL || "/profile.jpeg"} alt={`${profile.username}'s profile picture`} className="h-full w-full object-cover" />
+                <img src={profile.photoURL || "/profile.jpeg"} alt={`${profile.username}'s profile picture`} className="h-20 w-20 rounded-full object-cover" />
                 <div>
                   <h1 className="text-balance text-2xl font-bold leading-[30px]">Send an anonymous message to @{profile.username}</h1>
 
