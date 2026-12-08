@@ -1,10 +1,10 @@
 "use client";
 
 import React, { FormEvent, useEffect, useRef, useState } from "react";
-import { doc, updateDoc } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
 import { createUnspknAccount, checkUsernameAvailable } from "@/utils/auth";
 import { WORD_COUNT } from "@/utils/secretPhrase";
+import { uploadImage, validateImage } from "@/utils/uploadImage";
+import { Camera } from "@mui/icons-material";
 
 // simple placeholder avatar (inline SVG) so nothing else is needed
 const defaultAvatar =
@@ -15,39 +15,12 @@ const defaultAvatar =
 
 type Availability = "idle" | "checking" | "available" | "taken" | "invalid";
 
-// resize an image file to a small square JPEG data URL (about 5-15 KB)
-function resizeToDataUrl(file: File, size = 128): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read image."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Could not load image."));
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return reject(new Error("Canvas unavailable."));
-        // center-crop to a square
-        const side = Math.min(img.width, img.height);
-        const sx = (img.width - side) / 2;
-        const sy = (img.height - side) / 2;
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        resolve(canvas.toDataURL("image/jpeg", 0.8));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 function Page() {
   const [step, setStep] = useState<1 | 2>(1);
   const [username, setUsername] = useState("");
   const [bio, setBio] = useState("");
   const [avatarPreview, setAvatarPreview] = useState(defaultAvatar);
-  const [avatarData, setAvatarData] = useState<string | null>(null); // only set if user picked a photo
+  const [avatarFile, setAvatarFile] = useState<File | null>(null); // only set if user picked a photo
   const [phrase, setPhrase] = useState<string[]>([]);
   const [savedPhrase, setSavedPhrase] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -58,6 +31,13 @@ function Page() {
 
   const cleanUsername = username.toLowerCase().replace(/[^a-z0-9_]/g, "");
   const displayUsername = cleanUsername || "yourname";
+
+  // free the local preview URL when it changes or the page unmounts
+  useEffect(() => {
+    return () => {
+      if (avatarPreview.startsWith("blob:")) URL.revokeObjectURL(avatarPreview);
+    };
+  }, [avatarPreview]);
 
   // debounced username availability check
   useEffect(() => {
@@ -104,15 +84,12 @@ function Page() {
     setError("");
     setLoading(true);
     try {
-      const res = await createUnspknAccount({ username: cleanUsername, bio });
+      // upload first so the URL is saved together with the account
+      const photo = avatarFile ? await uploadImage(avatarFile) : undefined;
+
+      const res = await createUnspknAccount({ username: cleanUsername, bio, photo });
       setPhrase(res.phrase.split(" "));
       setStep(2);
-
-      // the user is signed in now, so save the avatar (best effort, never blocks signup)
-      const uid = auth.currentUser?.uid;
-      if (avatarData && uid) {
-        updateDoc(doc(db, "users", uid), { avatar: avatarData }).catch((e) => console.error("Avatar save failed:", e));
-      }
     } catch (e: any) {
       setError(e?.message || "Unable to create your account. Please try again.");
       if (String(e?.message).includes("already taken")) setAvailability("taken");
@@ -121,17 +98,21 @@ function Page() {
     }
   };
 
-  const handleAvatarChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = ""; // lets the user re-pick the same file
     if (!file) return;
-    if (!file.type.startsWith("image/")) return;
+
     try {
-      const small = await resizeToDataUrl(file);
-      setAvatarPreview(small);
-      setAvatarData(small);
-    } catch {
-      setError("Could not use that image. Try a different one.");
+      validateImage(file);
+    } catch (e: any) {
+      setError(e.message);
+      return;
     }
+
+    setError("");
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file)); // instant local preview, no upload yet
   };
 
   const handleCopyPhrase = async () => {
@@ -210,10 +191,12 @@ function Page() {
                     <button type="button" onClick={() => fileInputRef.current?.click()} aria-label="Upload optional profile picture" className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#E9DFFF] ring-4 ring-[#E9DFFF] shadow-sm">
                       <img src={avatarPreview} alt="Profile preview" className="h-full w-full rounded-full object-cover" />
                       <span aria-hidden="true" className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#633DDE] text-white">
-                        <span className="material-symbols-outlined text-[13px]">photo_camera</span>
+                        <span className="material-symbols-outlined text-[13px]">
+                          <Camera fontSize="small" />
+                        </span>
                       </span>
                     </button>
-                    <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+                    <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={handleAvatarChange} className="hidden" />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-[#211B35]">Profile photo</span>

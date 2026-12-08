@@ -8,6 +8,7 @@ import { generatePhrase, normalizePhrase, deriveCredentials, WORD_COUNT } from "
 interface CreateAccountInput {
   username: string;
   bio?: string;
+  photo?: string;
 }
 
 export async function checkUsernameAvailable(username: string) {
@@ -19,6 +20,8 @@ export async function checkUsernameAvailable(username: string) {
 export async function createUnspknAccount(data: CreateAccountInput) {
   const username = data.username.trim().toLowerCase();
   const bio = data.bio?.trim() || "";
+  const photo = data.photo?.trim() || "";
+  if (photo && !photo.startsWith("https://res.cloudinary.com/")) throw new Error("Invalid profile photo.");
 
   if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error("Username must be 3–20 characters and contain only letters, numbers or underscores.");
   if (bio.length > 160) throw new Error("Your bio cannot exceed 160 characters.");
@@ -44,7 +47,7 @@ export async function createUnspknAccount(data: CreateAccountInput) {
     await runTransaction(db, async (tx) => {
       if ((await tx.get(nameRef)).exists()) throw new Error("USERNAME_TAKEN");
       tx.set(nameRef, { uid });
-      tx.set(doc(db, "users", uid), { username, bio, createdAt: serverTimestamp() });
+      tx.set(doc(db, "users", uid), { username, bio, photo, createdAt: serverTimestamp() });
     });
   } catch (e: any) {
     // roll back the auth user so no orphan account is left behind
